@@ -194,6 +194,7 @@ async function main() {
   );
   const existingBySlug = new Map(existing.map((row) => [row.slug, row]));
   const changes: Change[] = [];
+  const collisions: string[] = [];
 
   // A missing --only target is an intentional, narrowly scoped removal. This
   // is the safe way to reconcile one renamed upstream entry without applying
@@ -211,12 +212,15 @@ async function main() {
     if (!row) {
       const slugOwner = existingBySlug.get(entry.slug);
       if (slugOwner) {
-        throw new Error(
-          "Cannot insert " +
-            entry.fullName +
-            ": slug already belongs to " +
+        // Usually a renamed repository (dsh_x -> dsh-x) that discovery listed
+        // under its old name. One entry must not stop the whole catalogue:
+        // 5-7 Dec the nightly sync died here three times. Skip it, annotate
+        // the run, and reconcile the row by hand (rename it in place).
+        collisions.push(
+          entry.fullName + ": slug " + entry.slug + " belongs to " +
             slugOwner.fullName,
         );
+        continue;
       }
       changes.push({ kind: "insert", entry });
       continue;
@@ -248,6 +252,9 @@ async function main() {
       removals.length,
   );
   printChanges(changes);
+  for (const line of collisions) {
+    console.log("::warning title=slug collision, not inserted::" + line);
+  }
 
   if (dryRun) {
     console.log("dry-run: no database writes");
